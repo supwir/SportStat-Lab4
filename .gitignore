@@ -1,0 +1,23 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+node_modules/
+dist/
+coverage/
+*.db
+*.sqlite
+*.sqlite3
+.DS_Store
+.idea/
+.vscode/
+.tmp/
+__screenshots_local__/
+
+# Local-only secrets and generated runtime data
+*.log
+postgres_data/
+pgdata/

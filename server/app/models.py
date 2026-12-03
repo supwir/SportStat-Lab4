@@ -1,0 +1,138 @@
+import uuid
+from datetime import date, datetime, timezone
+from sqlalchemy import String, Text, ForeignKey, Date, DateTime, Float, Integer, UniqueConstraint, Uuid, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from .database import Base
+
+
+def uuid4():
+    return uuid.uuid4()
+
+class User(Base):
+    __tablename__ = 'users'
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(20), default='athlete')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    athlete: Mapped['Athlete'] = relationship(back_populates='user', uselist=False, cascade='all, delete-orphan')
+
+class SportType(Base):
+    __tablename__ = 'sport_types'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    measurement_unit: Mapped[str] = mapped_column(String(24), default='')
+
+class Athlete(Base):
+    __tablename__ = 'athletes'
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), unique=True)
+    full_name: Mapped[str] = mapped_column(String(150))
+    birth_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    sport_type_id: Mapped[int | None] = mapped_column(ForeignKey('sport_types.id'), nullable=True)
+    about: Mapped[str] = mapped_column(Text, default='')
+    user: Mapped[User] = relationship(back_populates='athlete')
+    measurements: Mapped[list['AthleteMeasurement']] = relationship(back_populates='athlete', cascade='all, delete-orphan')
+    activities: Mapped[list['ActivityRecord']] = relationship(back_populates='athlete', cascade='all, delete-orphan')
+
+class AthleteMeasurement(Base):
+    __tablename__ = 'athlete_measurements'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    athlete_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('athletes.id', ondelete='CASCADE'))
+    measured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    metric_type: Mapped[str] = mapped_column(String(50))
+    value: Mapped[float] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(24))
+    athlete: Mapped[Athlete] = relationship(back_populates='measurements')
+
+class ActivityRecord(Base):
+    __tablename__ = 'activity_records'
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    athlete_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('athletes.id', ondelete='CASCADE'), index=True)
+    sport_type_id: Mapped[int] = mapped_column(ForeignKey('sport_types.id'))
+    activity_type: Mapped[str] = mapped_column(String(20), index=True)
+    occurred_at: Mapped[date] = mapped_column(Date, index=True)
+    title: Mapped[str] = mapped_column(String(180))
+    note: Mapped[str] = mapped_column(Text, default='')
+    location: Mapped[str] = mapped_column(String(150), default='')
+    duration_min: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    athlete: Mapped[Athlete] = relationship(back_populates='activities')
+    sport_type: Mapped[SportType] = relationship()
+    exercises: Mapped[list['TrainingExercise']] = relationship(back_populates='activity', cascade='all, delete-orphan', order_by='TrainingExercise.order_no')
+    metrics: Mapped[list['TrainingMetric']] = relationship(back_populates='activity', cascade='all, delete-orphan')
+    competition_result: Mapped['CompetitionResult | None'] = relationship(back_populates='activity', uselist=False, cascade='all, delete-orphan')
+    imports: Mapped[list['ImportRecord']] = relationship(back_populates='activity', cascade='all, delete-orphan')
+
+class TrainingExercise(Base):
+    __tablename__ = 'training_exercises'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    activity_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('activity_records.id', ondelete='CASCADE'))
+    exercise_name: Mapped[str] = mapped_column(String(120))
+    order_no: Mapped[int] = mapped_column(Integer, default=0)
+    note: Mapped[str] = mapped_column(Text, default='')
+    activity: Mapped[ActivityRecord] = relationship(back_populates='exercises')
+    sets: Mapped[list['ExerciseSet']] = relationship(back_populates='exercise', cascade='all, delete-orphan', order_by='ExerciseSet.set_no')
+
+class ExerciseSet(Base):
+    __tablename__ = 'exercise_sets'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    exercise_id: Mapped[int] = mapped_column(ForeignKey('training_exercises.id', ondelete='CASCADE'))
+    set_no: Mapped[int] = mapped_column(Integer)
+    repetitions: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    duration_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    distance_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exercise: Mapped[TrainingExercise] = relationship(back_populates='sets')
+
+class TrainingMetric(Base):
+    __tablename__ = 'training_metrics'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    activity_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('activity_records.id', ondelete='CASCADE'))
+    metric_type: Mapped[str] = mapped_column(String(50))
+    value: Mapped[float] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(24))
+    source: Mapped[str] = mapped_column(String(50), default='manual')
+    activity: Mapped[ActivityRecord] = relationship(back_populates='metrics')
+
+class CompetitionResult(Base):
+    __tablename__ = 'competition_results'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    activity_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('activity_records.id', ondelete='CASCADE'), unique=True)
+    discipline: Mapped[str] = mapped_column(String(100))
+    result_value: Mapped[float] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(24))
+    place: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rank_name: Mapped[str] = mapped_column(String(80), default='')
+    activity: Mapped[ActivityRecord] = relationship(back_populates='competition_result')
+
+class ImportRecord(Base):
+    __tablename__ = 'imports'
+    __table_args__ = (UniqueConstraint('activity_id', 'source_type', 'external_id', name='uq_activity_source_external'),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    athlete_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('athletes.id', ondelete='CASCADE'))
+    activity_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('activity_records.id', ondelete='CASCADE'))
+    source_type: Mapped[str] = mapped_column(String(50), default='csv')
+    external_id: Mapped[str] = mapped_column(String(180))
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    status: Mapped[str] = mapped_column(String(30), default='done')
+    activity: Mapped[ActivityRecord] = relationship(back_populates='imports')
+
+class ExerciseCatalog(Base):
+    __tablename__ = 'exercise_catalog'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120))
+    sport_type_id: Mapped[int | None] = mapped_column(ForeignKey('sport_types.id'), nullable=True)
+    muscle_group: Mapped[str] = mapped_column(String(80), default='')
+    __table_args__ = (UniqueConstraint('name', 'sport_type_id', name='uq_exercise_sport'),)
+
+
+class AuditEvent(Base):
+    """Security-relevant event; never stores passwords or JWTs."""
+    __tablename__ = 'audit_events'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
+    event_type: Mapped[str] = mapped_column(String(60), index=True)
+    resource_type: Mapped[str] = mapped_column(String(60), default='')
+    resource_id: Mapped[str] = mapped_column(String(80), default='')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
