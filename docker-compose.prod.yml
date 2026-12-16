@@ -21,6 +21,9 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       APP_ENV: production
+      PD_OPERATOR_NAME: "${PD_OPERATOR_NAME:?Set real operator name before production}"
+      PD_OPERATOR_ADDRESS: "${PD_OPERATOR_ADDRESS:?Set operator address before production}"
+      PD_OPERATOR_EMAIL: "${PD_OPERATOR_EMAIL:?Set operator contact before production}"
       SEED_DEMO: "false"
       JWT_ACCESS_MINUTES: ${JWT_ACCESS_MINUTES:-60}
       JWT_REFRESH_DAYS: ${JWT_REFRESH_DAYS:-7}

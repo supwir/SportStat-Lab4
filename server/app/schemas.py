@@ -10,6 +10,16 @@ class RegisterIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=72)
     full_name: str = Field(min_length=2, max_length=150)
+    role: Literal['athlete', 'coach'] = 'athlete'
+    personal_data_consent: bool
+    health_data_consent: bool = False
+    consent_version: str
+
+    @model_validator(mode='after')
+    def require_consent(self):
+        if not self.personal_data_consent:
+            raise ValueError('Необходимо отдельное согласие на обработку персональных данных')
+        return self
 
     @field_validator('password')
     @classmethod
@@ -97,3 +107,9 @@ class RefreshIn(BaseModel):
 
 class DeleteAccountIn(BaseModel):
     password: str = Field(min_length=1)
+
+
+class ConsentAcceptIn(BaseModel):
+    consent_type: Literal['personal_data', 'health_data']
+    consent_version: str
+    accepted: bool

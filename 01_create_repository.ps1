@@ -1,95 +1,98 @@
-﻿# SportStat Lab4: first publication to a separate GitHub repository.
-# Does NOT require GitHub CLI (gh). Requires Git for Windows.
-# FIRST create an empty PRIVATE repository named SportStat-Lab4 under supwir:
-# https://github.com/new
-# Do not initialize with README, .gitignore or LICENSE.
-# Run this script from any location; it operates in its own folder.
-
-$ErrorActionPreference = 'Continue'
-# Git warnings on stderr (e.g. LF/CRLF) must not terminate PowerShell 5.1.
-$RepoName = 'supwir/SportStat-Lab4'
-$ExpectedOrigin = 'https://github.com/supwir/SportStat-Lab4.git'
+# Run from any location; script always uses its own folder.
+# Publishes this self-contained Lab4 project to supwir/SportStat-Lab4.
+# Does not touch the previous supwir/SportStat repository or its Docker volumes.
+$ErrorActionPreference = 'Stop'
+$RepoFullName = 'supwir/SportStat-Lab4'
+$RemoteUrl = 'https://github.com/supwir/SportStat-Lab4.git'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location -LiteralPath $Root
 
-$GitCommand = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue
-if (-not $GitCommand) {
-    throw 'Git for Windows not found. Install Git, reopen PowerShell, and try again.'
+function Git {
+    & git @args
+    if ($LASTEXITCODE -ne 0) { throw ('Git command failed: git ' + ($args -join ' ')) }
 }
-$script:GitExe = $GitCommand.Source
+function Gh {
+    & gh @args
+    if ($LASTEXITCODE -ne 0) { throw ('GitHub CLI command failed: gh ' + ($args -join ' ')) }
+}
 
-function Invoke-SafeGit {
-    param([string[]] $Arguments)
-    & $script:GitExe @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw ('Git command failed: git ' + ($Arguments -join ' '))
+foreach ($tool in @('git','gh')) {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+        if ($tool -eq 'gh') {
+            throw 'GitHub CLI is not installed. Run: winget install --id GitHub.cli -e ; then open a new PowerShell.'
+        }
+        throw 'Git for Windows not found. Install Git for Windows and open a new PowerShell.'
     }
 }
-
-if (-not ((Test-Path -LiteralPath 'server') -and
-          (Test-Path -LiteralPath 'client') -and
-          (Test-Path -LiteralPath '.gitignore'))) {
-    throw 'Put this script into the extracted SportStat-Lab4 folder (with server/, client/, .gitignore).'
+if (-not ((Test-Path 'server') -and (Test-Path 'client') -and (Test-Path '.gitignore'))) {
+    throw 'Expected an extracted SportStat-Lab4 project (server/, client/, .gitignore).'
 }
 
-Write-Host 'Publishing ONLY the separate SportStat-Lab4 project.' -ForegroundColor Cyan
-Write-Host 'Before proceeding, an EMPTY private GitHub repository must exist:' -ForegroundColor Yellow
-Write-Host 'https://github.com/new  -> Owner: supwir; Name: SportStat-Lab4' -ForegroundColor Yellow
-Write-Host 'GitHub CLI (gh) is NOT required.' -ForegroundColor Green
-
-if (-not (Test-Path -LiteralPath '.git')) {
-    Invoke-SafeGit -Arguments @('init','-b','main')
-}
-$CurrentBranch = [string](& $script:GitExe branch --show-current)
-if ($LASTEXITCODE -ne 0) { throw 'Unable to determine current branch.' }
-if ($CurrentBranch.Trim() -ne 'main') {
-    throw "Current branch is '$CurrentBranch' instead of 'main'. This script will not change branches automatically."
-}
-
-$Remotes = @(& $script:GitExe remote)
-if ($LASTEXITCODE -ne 0) { throw 'Unable to list Git remotes.' }
-if ($Remotes -contains 'origin') {
-    $Origin = [string](& $script:GitExe remote get-url origin)
-    if ($LASTEXITCODE -ne 0) { throw 'Unable to read origin.' }
-    if ($Origin.Trim() -ne $ExpectedOrigin) {
-        throw "Origin points to '$Origin', not '$ExpectedOrigin'. No changes were made to origin."
-    }
-} else {
-    Invoke-SafeGit -Arguments @('remote','add','origin',$ExpectedOrigin)
-}
-
-# Never stage .env or other local secret files.
-$TrackedFiles = @(& $script:GitExe ls-files --cached)
-if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect tracked files.' }
-$SecretPattern = '(^|[/\\])\.env($|\.)'
-$AllowedPattern = '(^|[/\\])\.env\.example$'
-$Secrets = @($TrackedFiles | Where-Object { $_ -match $SecretPattern -and $_ -notmatch $AllowedPattern })
-if ($Secrets.Count -gt 0) {
-    throw "Sensitive files are already tracked: $($Secrets -join ', '). Remove them from the index before pushing."
-}
-
-Invoke-SafeGit -Arguments @('add','-A')
-$Staged = @(& $script:GitExe diff --cached --name-only)
-if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect staged files.' }
-$Secrets = @($Staged | Where-Object { $_ -match $SecretPattern -and $_ -notmatch $AllowedPattern })
-if ($Secrets.Count -gt 0) {
-    throw "Sensitive files were staged: $($Secrets -join ', '). Stopped before commit."
-}
-
-& $script:GitExe diff --cached --quiet
-$DiffCode = $LASTEXITCODE
-if ($DiffCode -eq 1) {
-    Invoke-SafeGit -Arguments @('commit','-m','feat: initial SportStat Lab4 implementation')
-} elseif ($DiffCode -ne 0) {
-    throw 'Unable to inspect staged differences.'
-}
-
-Write-Host "Pushing to $ExpectedOrigin ..." -ForegroundColor Cyan
-& $script:GitExe push -u origin main
+# Authentication. Do not create the repository under an unintended account.
+$account = (& gh api user --jq '.login')
 if ($LASTEXITCODE -ne 0) {
-    throw "Push failed. Check that supwir/SportStat-Lab4 exists, you are signed in as supwir, and the repository is empty. The commit remains on your computer. After fixing access, run: git push -u origin main"
+    throw 'Sign in to GitHub: gh auth login --hostname github.com --web'
+}
+$account = [string]($account | Select-Object -First 1)
+if ($account.Trim() -ne 'supwir') {
+    throw "Active GitHub account is '$account'. Switch to supwir: gh auth login --hostname github.com --web ; gh auth switch -u supwir"
 }
 
-Write-Host 'Success! Project is published at:' -ForegroundColor Green
-Write-Host 'https://github.com/supwir/SportStat-Lab4' -ForegroundColor Green
-Write-Host 'The original supwir/SportStat repository was not touched.' -ForegroundColor Green
+# Fail rather than accidentally re-point an existing different Git repository.
+if (-not (Test-Path -LiteralPath '.git')) {
+    Git init -b main
+} else {
+    $branchName = (& git branch --show-current)
+    if ($branchName.Trim() -ne 'main') {
+        throw "The current branch is '$branchName'. Switch to main before publishing."
+    }
+}
+$remotes = @(& git remote)
+if ($remotes -contains 'origin') {
+    $existingOrigin = [string](& git remote get-url origin)
+    if ($existingOrigin.Trim() -ne $RemoteUrl) {
+        throw "Existing origin '$existingOrigin' differs from '$RemoteUrl'. The script will not overwrite it."
+    }
+}
+
+# Protect secrets and generated files. Use Git's own ignore rules.
+$secretNames = @(& git ls-files --cached | Where-Object {
+    $_ -match '(^|/)\.env($|\.)' -and $_ -notmatch '(^|/)\.env\.example$'
+})
+if ($secretNames.Count -gt 0) {
+    throw 'Potential .env secrets are already tracked. Remove them from the Git index before publishing.'
+}
+Git add -A
+$staged = @(& git diff --cached --name-only)
+$secrets = @($staged | Where-Object {
+    $_ -match '(^|/)\.env($|\.)' -and $_ -notmatch '(^|/)\.env\.example$'
+})
+if ($secrets.Count -gt 0) {
+    throw "Secret-related file staged: $($secrets -join ', '). Stopped before commit."
+}
+& git diff --cached --quiet
+if ($LASTEXITCODE -eq 1) {
+    Git commit -m 'feat: initial SportStat Lab4 implementation'
+} elseif ($LASTEXITCODE -ne 0) {
+    throw 'git diff --cached failed.'
+}
+
+# Check that a repository with the chosen name is not pointing elsewhere.
+try {
+    $view = (& gh repo view $RepoFullName --json nameWithOwner)
+    $repoExists = ($LASTEXITCODE -eq 0)
+} catch {
+    $repoExists = $false
+}
+if (-not $repoExists) {
+    Write-Host "Creating private repository $RepoFullName ..." -ForegroundColor Cyan
+    Gh repo create $RepoFullName --private --description 'SportStat Lab4: React + FastAPI + PostgreSQL' --disable-issues
+}
+if (-not ($remotes -contains 'origin')) {
+    Git remote add origin $RemoteUrl
+}
+# Configure gh as the credential helper when necessary.
+Gh auth setup-git
+Git push -u origin main
+Write-Host "Published: https://github.com/$RepoFullName" -ForegroundColor Green
+Write-Host 'Original repository supwir/SportStat was not changed.' -ForegroundColor Green

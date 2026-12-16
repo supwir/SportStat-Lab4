@@ -27,6 +27,9 @@ services:
       JWT_ACCESS_MINUTES: ${JWT_ACCESS_MINUTES:-60}
       JWT_REFRESH_DAYS: ${JWT_REFRESH_DAYS:-7}
       APP_ENV: ${APP_ENV:-development}
+      PD_OPERATOR_NAME: "${PD_OPERATOR_NAME:-НЕ УКАЗАН: учебный прототип}"
+      PD_OPERATOR_ADDRESS: "${PD_OPERATOR_ADDRESS:-НЕ УКАЗАН: учебный прототип}"
+      PD_OPERATOR_EMAIL: "${PD_OPERATOR_EMAIL:-НЕ УКАЗАН: учебный прототип}"
       SEED_DEMO: ${SEED_DEMO:-true}
       CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
     ports:

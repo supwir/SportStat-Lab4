@@ -1,0 +1,8 @@
+# Use together with your existing docker-compose.yml to preserve custom ports.
+# docker compose -f docker-compose.yml -f docker-compose.privacy.yml up --build -d
+services:
+  backend:
+    environment:
+      PD_OPERATOR_NAME: "${PD_OPERATOR_NAME:-НЕ УКАЗАН: учебный прототип}"
+      PD_OPERATOR_ADDRESS: "${PD_OPERATOR_ADDRESS:-НЕ УКАЗАН: учебный прототип}"
+      PD_OPERATOR_EMAIL: "${PD_OPERATOR_EMAIL:-НЕ УКАЗАН: учебный прототип}"

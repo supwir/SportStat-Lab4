@@ -14,6 +14,7 @@ CREATE TABLE users (
 	email VARCHAR(255) NOT NULL, 
 	password_hash VARCHAR(255) NOT NULL, 
 	role VARCHAR(20) NOT NULL, 
+	display_name VARCHAR(150) NOT NULL, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	PRIMARY KEY (id)
 );
@@ -42,8 +43,8 @@ CREATE TABLE audit_events (
 	PRIMARY KEY (id), 
 	FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE SET NULL
 );
-CREATE INDEX ix_audit_events_user_id ON audit_events (user_id);
 CREATE INDEX ix_audit_events_event_type ON audit_events (event_type);
+CREATE INDEX ix_audit_events_user_id ON audit_events (user_id);
 
 CREATE TABLE exercise_catalog (
 	id SERIAL NOT NULL, 
@@ -54,6 +55,19 @@ CREATE TABLE exercise_catalog (
 	CONSTRAINT uq_exercise_sport UNIQUE (name, sport_type_id), 
 	FOREIGN KEY(sport_type_id) REFERENCES sport_types (id)
 );
+
+CREATE TABLE user_consents (
+	id SERIAL NOT NULL, 
+	user_id UUID NOT NULL, 
+	consent_type VARCHAR(32) NOT NULL, 
+	document_version VARCHAR(32) NOT NULL, 
+	document_hash VARCHAR(64) NOT NULL, 
+	accepted_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_user_consents_user_id ON user_consents (user_id);
+CREATE INDEX ix_user_consents_consent_type ON user_consents (consent_type);
 
 CREATE TABLE activity_records (
 	id UUID NOT NULL, 

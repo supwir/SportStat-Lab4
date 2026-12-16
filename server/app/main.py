@@ -14,7 +14,8 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from .database import Base, engine, get_db, SessionLocal
 from . import models as M
-from .schemas import RegisterIn, LoginIn, ProfileIn, MeasurementIn, ActivityIn, TokenOut, RefreshIn, DeleteAccountIn
+from .schemas import RegisterIn, LoginIn, ProfileIn, MeasurementIn, ActivityIn, TokenOut, RefreshIn, DeleteAccountIn, ConsentAcceptIn
+from .privacy import documents, save_consent, has_consent, ensure_health
 from .security import current_user, hash_password, verify_password, make_token, decode_token, require_admin, validate_production_settings
 
 SPORT_NAMES = [('Бег', 'км'), ('Силовая подготовка', 'кг'), ('Плавание', 'м'), ('Велоспорт', 'км'), ('Футбол', 'мин'), ('Лыжные гонки', 'км'), ('Другое', '')]
@@ -59,6 +60,10 @@ def seed_database(db: Session):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     validate_production_settings()
+    if os.getenv('APP_ENV','development').lower()=='production':
+        op=documents()['operator']
+        if any('НЕ УКАЗАН' in x for x in op.values()):
+            raise RuntimeError('Fill PD_OPERATOR_NAME, PD_OPERATOR_ADDRESS, PD_OPERATOR_EMAIL before production')
     # Docker entrypoint applies Alembic before starting the API.
     # Isolated SQLite unit tests use create_all only for their ephemeral database.
     if os.getenv('TESTING') == 'true':
@@ -70,6 +75,17 @@ async def lifespan(app: FastAPI):
 app=FastAPI(title='SportStat API', version='0.2.0', description='Личный дневник уже состоявшихся тренировок и соревнований', lifespan=lifespan)
 allowed_origins=os.getenv('CORS_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(',')
 app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_credentials=False, allow_methods=['GET','POST','PUT','DELETE'], allow_headers=['Authorization','Content-Type'])
+
+
+@app.middleware('http')
+async def privacy_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Referrer-Policy'] = 'no-referrer'
+    response.headers['X-Frame-Options'] = 'DENY'
+    if request.url.path.startswith(('/auth','/privacy','/profile','/activities','/measurements','/stats','/admin','/coach')):
+        response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @app.exception_handler(HTTPException)
@@ -89,6 +105,12 @@ def audit(db: Session, event_type: str, user: M.User | None = None, resource_typ
                         resource_type=resource_type, resource_id=str(resource_id)[:80]))
 
 
+def require_data_consent(user: M.User = Depends(current_user), db: Session = Depends(get_db)):
+    if not has_consent(db,user.id,'personal_data'):
+        raise HTTPException(status_code=403,detail='Необходимо принять отдельное согласие на обработку персональных данных')
+    return user
+
+
 def get_athlete(user:M.User):
     if not user.athlete:
         raise HTTPException(status_code=403,detail='Профиль спортсмена не найден')
@@ -96,21 +118,21 @@ def get_athlete(user:M.User):
 
 
 def user_out(user: M.User):
-    return {'id':str(user.id),'email':user.email,'role':user.role,'full_name':user.athlete.full_name if user.athlete else ''}
+    return {'id':str(user.id),'email':user.email,'role':user.role,'full_name':user.display_name or (user.athlete.full_name if user.athlete else '')}
 
 
 def auth_out(user:M.User):
     return {'access_token':make_token(user),'refresh_token':make_token(user,'refresh'),'token_type':'bearer','user':user_out(user)}
 
 
-def activity_to_dict(a:M.ActivityRecord):
+def activity_to_dict(a:M.ActivityRecord, include_health:bool=True):
     return {
         'id':str(a.id),'activity_type':a.activity_type,'occurred_at':a.occurred_at.isoformat(),
         'title':a.title,'sport_type_id':a.sport_type_id,'sport_name':a.sport_type.name if a.sport_type else '',
         'note':a.note,'location':a.location,'duration_min':a.duration_min,
         'exercises':[{'id':ex.id,'exercise_name':ex.exercise_name,'note':ex.note,
           'sets':[{'id':s.id,'set_no':s.set_no,'repetitions':s.repetitions,'weight_kg':s.weight_kg,'duration_sec':s.duration_sec,'distance_m':s.distance_m} for s in ex.sets]} for ex in a.exercises],
-        'metrics':[{'id':m.id,'metric_type':m.metric_type,'value':m.value,'unit':m.unit,'source':m.source} for m in a.metrics],
+        'metrics':[{'id':m.id,'metric_type':m.metric_type,'value':m.value,'unit':m.unit,'source':m.source} for m in a.metrics if include_health or m.metric_type!='avg_hr_bpm'],
         'competition_result':({'discipline':a.competition_result.discipline,'result_value':a.competition_result.result_value,'unit':a.competition_result.unit,'place':a.competition_result.place,'rank_name':a.competition_result.rank_name} if a.competition_result else None)
     }
 
@@ -159,10 +181,49 @@ def register(data:RegisterIn,db:Session=Depends(get_db)):
     email=data.email.lower().strip()
     if db.scalar(select(M.User).where(M.User.email==email)):
         raise HTTPException(status_code=409,detail='Этот email уже зарегистрирован')
-    user=M.User(email=email,password_hash=hash_password(data.password),role='athlete')
-    user.athlete=M.Athlete(full_name=data.full_name)
-    db.add(user);db.flush();audit(db,'auth.register',user,'user',str(user.id));db.commit();db.refresh(user)
+    if data.consent_version != documents()['version']:
+        raise HTTPException(status_code=409,detail='Текст согласия изменился. Обновите страницу регистрации')
+    user=M.User(email=email,password_hash=hash_password(data.password),role=data.role,display_name=data.full_name)
+    if data.role=='athlete':
+        user.athlete=M.Athlete(full_name=data.full_name)
+    db.add(user);db.flush()
+    save_consent(db,user,'personal_data')
+    if data.role=='athlete' and data.health_data_consent:
+        save_consent(db,user,'health_data')
+    audit(db,'auth.register',user,'user',str(user.id));db.commit();db.refresh(user)
     return auth_out(user)
+
+@app.get('/privacy/documents')
+def privacy_documents():
+    return documents()
+
+
+@app.get('/privacy/status')
+def privacy_status(user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+    return {'personal_data':has_consent(db,user.id,'personal_data'),
+            'health_data':has_consent(db,user.id,'health_data'),
+            'version':documents()['version']}
+
+
+@app.post('/privacy/accept')
+def privacy_accept(data:ConsentAcceptIn,user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+    if not data.accepted:
+        raise HTTPException(status_code=422,detail='Нельзя сохранить согласие без явного подтверждения')
+    if data.consent_version != documents()['version']:
+        raise HTTPException(status_code=409,detail='Редакция документа изменилась. Перечитайте согласие')
+    save_consent(db,user,data.consent_type)
+    audit(db,'privacy.consent_accepted',user,'consent',data.consent_type)
+    db.commit()
+    return privacy_status(user,db)
+
+
+@app.get('/coach/overview')
+def coach_overview(user:M.User=Depends(require_data_consent)):
+    if user.role != 'coach':
+        raise HTTPException(status_code=403,detail='Только для тренера')
+    return {'full_name':user.display_name,'athletes':[],
+            'message':'Доступ к данным спортсменов возможен только после их явного разрешения. В этой версии доступ не предоставляется.'}
+
 
 @app.post('/auth/login',response_model=TokenOut)
 def login(data:LoginIn,db:Session=Depends(get_db)):
@@ -221,18 +282,39 @@ def exercises(sport_type_id:int|None=None,search:str='',db:Session=Depends(get_d
     if search: query=query.where(M.ExerciseCatalog.name.ilike(f'%{search[:60]}%'))
     return [{'id':e.id,'name':e.name,'muscle_group':e.muscle_group,'sport_type_id':e.sport_type_id} for e in db.scalars(query.limit(100)).all()]
 
+@app.get('/privacy/history')
+def privacy_history(user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
+    records=db.scalars(select(M.UserConsent).where(M.UserConsent.user_id==user.id).order_by(M.UserConsent.accepted_at.desc())).all()
+    return [{'consent_type':x.consent_type,'document_version':x.document_version,'accepted_at':x.accepted_at.isoformat()} for x in records]
+
+
+@app.post('/privacy/withdraw-health')
+def withdraw_health(user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
+    athlete=get_athlete(user)
+    # Delete the explicitly covered physiologic measurements from the live database.
+    from sqlalchemy import delete
+    db.execute(delete(M.AthleteMeasurement).where(M.AthleteMeasurement.athlete_id==athlete.id))
+    own_activities=select(M.ActivityRecord.id).where(M.ActivityRecord.athlete_id==athlete.id)
+    db.execute(delete(M.TrainingMetric).where(M.TrainingMetric.activity_id.in_(own_activities),M.TrainingMetric.metric_type=='avg_hr_bpm'))
+    db.execute(delete(M.UserConsent).where(M.UserConsent.user_id==user.id,M.UserConsent.consent_type=='health_data'))
+    audit(db,'privacy.health_withdrawn',user,'user',str(user.id))
+    db.commit()
+    return {'status':'withdrawn','health_data':False}
+
+
 @app.get('/profile')
-def get_profile(user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+def get_profile(user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
     a=get_athlete(user)
+    measurements = [measurement_to_dict(m) for m in db.scalars(select(M.AthleteMeasurement).where(M.AthleteMeasurement.athlete_id==a.id).order_by(M.AthleteMeasurement.measured_at.desc()).limit(150)).all()] if has_consent(db,user.id,'health_data') else []
     return {'full_name':a.full_name,'birth_date':a.birth_date,'sport_type_id':a.sport_type_id,'about':a.about,
-            'email':user.email,'role':user.role,'measurements':[measurement_to_dict(m) for m in db.scalars(select(M.AthleteMeasurement).where(M.AthleteMeasurement.athlete_id==a.id).order_by(M.AthleteMeasurement.measured_at.desc()).limit(150)).all()]}
+            'email':user.email,'role':user.role,'measurements':measurements}
 
 @app.put('/profile')
-def put_profile(data:ProfileIn,user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+def put_profile(data:ProfileIn,user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
     a=get_athlete(user)
     if data.sport_type_id is not None and not db.get(M.SportType,data.sport_type_id):
         raise HTTPException(status_code=422,detail='Неизвестный вид спорта')
-    a.full_name=data.full_name;a.birth_date=data.birth_date;a.sport_type_id=data.sport_type_id;a.about=data.about
+    a.full_name=data.full_name;user.display_name=data.full_name;a.birth_date=data.birth_date;a.sport_type_id=data.sport_type_id;a.about=data.about
     audit(db,'profile.updated',user,'athlete',str(a.id))
     db.commit()
     return {'status':'ok'}
@@ -242,15 +324,16 @@ def measurement_to_dict(m:M.AthleteMeasurement):
     return {'id':m.id,'metric_type':m.metric_type,'value':m.value,'unit':m.unit,'measured_at':m.measured_at.isoformat()}
 
 @app.post('/measurements',status_code=201)
-def add_measurement(data:MeasurementIn,user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+def add_measurement(data:MeasurementIn,user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
     athlete=get_athlete(user)
+    ensure_health(db,user)
     db.add(M.AthleteMeasurement(athlete_id=athlete.id,metric_type=data.metric_type,value=data.value,unit=MEASUREMENT_UNITS[data.metric_type],measured_at=data.measured_at or datetime.now(timezone.utc)))
     audit(db,'measurement.created',user,'athlete',str(athlete.id))
     db.commit()
     return {'status':'created'}
 
 @app.get('/activities')
-def list_activities(activity_type:str|None=None,limit:int=Query(100,ge=1,le=500),user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+def list_activities(activity_type:str|None=None,limit:int=Query(100,ge=1,le=500),user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
     a=get_athlete(user)
     q=select(M.ActivityRecord).where(M.ActivityRecord.athlete_id==a.id)
     if activity_type:
@@ -258,43 +341,47 @@ def list_activities(activity_type:str|None=None,limit:int=Query(100,ge=1,le=500)
             raise HTTPException(status_code=422,detail='Неизвестный тип активности')
         q=q.where(M.ActivityRecord.activity_type==activity_type)
     records=db.scalars(q.order_by(M.ActivityRecord.occurred_at.desc(),M.ActivityRecord.created_at.desc()).limit(limit)).unique().all()
-    return [activity_to_dict(x) for x in records]
+    return [activity_to_dict(x,has_consent(db,user.id,'health_data')) for x in records]
 
 @app.post('/activities',status_code=201)
-def create_activity(data:ActivityIn,user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+def create_activity(data:ActivityIn,user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
     athlete=get_athlete(user)
     if not db.get(M.SportType,data.sport_type_id):
         raise HTTPException(status_code=422,detail='Выбранный вид спорта не существует')
+    if any(m.metric_type=='avg_hr_bpm' for m in data.metrics):
+        ensure_health(db,user)
     a=M.ActivityRecord(athlete_id=athlete.id,sport_type_id=data.sport_type_id,activity_type=data.activity_type,occurred_at=data.occurred_at,title=data.title)
     replace_details(a,data)
     db.add(a);db.flush();audit(db,'activity.created',user,'activity',str(a.id));db.commit();db.refresh(a)
-    return activity_to_dict(a)
+    return activity_to_dict(a,has_consent(db,user.id,'health_data'))
 
 @app.get('/activities/{activity_id}')
-def get_activity(activity_id:UUID,user:M.User=Depends(current_user),db:Session=Depends(get_db)):
-    return activity_to_dict(find_activity(db,get_athlete(user),activity_id))
+def get_activity(activity_id:UUID,user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
+    return activity_to_dict(find_activity(db,get_athlete(user),activity_id),has_consent(db,user.id,'health_data'))
 
 @app.put('/activities/{activity_id}')
-def update_activity(activity_id:UUID,data:ActivityIn,user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+def update_activity(activity_id:UUID,data:ActivityIn,user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
     a=find_activity(db,get_athlete(user),activity_id)
     if not db.get(M.SportType,data.sport_type_id):
         raise HTTPException(status_code=422,detail='Выбранный вид спорта не существует')
+    if any(m.metric_type=='avg_hr_bpm' for m in data.metrics):
+        ensure_health(db,user)
     # Existing CSV imports are invalid after editing the full activity payload.
     a.imports.clear()
     replace_details(a,data)
     audit(db,'activity.updated',user,'activity',str(a.id))
     db.commit();db.refresh(a)
-    return activity_to_dict(a)
+    return activity_to_dict(a,has_consent(db,user.id,'health_data'))
 
 @app.delete('/activities/{activity_id}',status_code=204)
-def delete_activity(activity_id:UUID,user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+def delete_activity(activity_id:UUID,user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
     a=find_activity(db,get_athlete(user),activity_id)
     audit(db,'activity.deleted',user,'activity',str(a.id))
     db.delete(a);db.commit()
 
 
 @app.post('/imports/csv')
-async def import_csv(activity_id:UUID=Form(...),file:UploadFile=File(...),user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+async def import_csv(activity_id:UUID=Form(...),file:UploadFile=File(...),user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
     a=find_activity(db,get_athlete(user),activity_id)
     if not (file.filename or '').lower().endswith('.csv'):
         raise HTTPException(status_code=422,detail='Нужен файл с расширением .csv')
@@ -316,6 +403,7 @@ async def import_csv(activity_id:UUID=Form(...),file:UploadFile=File(...),user:M
             for row in rows:
                 name=row['metric_type'].strip()
                 if name not in METRIC_UNITS: raise ValueError(f'Неизвестная метрика: {name}')
+                if name=='avg_hr_bpm': ensure_health(db,user)
                 value=float(row['value'])
                 if not (0<=value<=1000000): raise ValueError('Значение метрики вне диапазона')
                 parsed.append((name,value))
@@ -347,7 +435,7 @@ async def import_csv(activity_id:UUID=Form(...),file:UploadFile=File(...),user:M
 
 
 @app.get('/stats/overview')
-def stats_overview(user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+def stats_overview(user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
     athlete=get_athlete(user)
     records=db.scalars(select(M.ActivityRecord).where(M.ActivityRecord.athlete_id==athlete.id).order_by(M.ActivityRecord.occurred_at.desc())).all()
     week_start=date.today()-timedelta(days=6)
@@ -366,9 +454,10 @@ def stats_overview(user:M.User=Depends(current_user),db:Session=Depends(get_db))
             'recent_results':results[:5]}
 
 @app.get('/stats/trends')
-def stats_trends(metric_type:str='distance_km',user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+def stats_trends(metric_type:str='distance_km',user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
     athlete=get_athlete(user)
     if metric_type in MEASUREMENT_UNITS:
+        ensure_health(db,user)
         ms=db.scalars(select(M.AthleteMeasurement).where(M.AthleteMeasurement.athlete_id==athlete.id,M.AthleteMeasurement.metric_type==metric_type).order_by(M.AthleteMeasurement.measured_at)).all()
         return [{'date':m.measured_at.date().isoformat(),'value':m.value,'unit':m.unit} for m in ms][-60:]
     if metric_type not in METRIC_UNITS:
@@ -382,7 +471,7 @@ def stats_trends(metric_type:str='distance_km',user:M.User=Depends(current_user)
     return result[-60:]
 
 @app.get('/stats/recommendations')
-def recommendations(user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+def recommendations(user:M.User=Depends(require_data_consent),db:Session=Depends(get_db)):
     athlete=get_athlete(user)
     records=db.scalars(select(M.ActivityRecord).where(M.ActivityRecord.athlete_id==athlete.id).order_by(M.ActivityRecord.occurred_at.desc()).limit(100)).all()
     if not records: return [{'title':'Начните с первой записи','text':'Добавьте прошедшую тренировку, чтобы сформировать историю прогресса.'}]

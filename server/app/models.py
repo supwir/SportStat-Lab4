@@ -14,6 +14,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), default='athlete')
+    display_name: Mapped[str] = mapped_column(String(150), default='')
+    consents: Mapped[list['UserConsent']] = relationship(back_populates='user', cascade='all, delete-orphan')
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     athlete: Mapped['Athlete'] = relationship(back_populates='user', uselist=False, cascade='all, delete-orphan')
 
@@ -136,3 +138,15 @@ class AuditEvent(Base):
     resource_type: Mapped[str] = mapped_column(String(60), default='')
     resource_id: Mapped[str] = mapped_column(String(80), default='')
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class UserConsent(Base):
+    """Versioned audit record of explicitly accepted data processing scope."""
+    __tablename__ = 'user_consents'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), index=True)
+    consent_type: Mapped[str] = mapped_column(String(32), index=True)
+    document_version: Mapped[str] = mapped_column(String(32))
+    document_hash: Mapped[str] = mapped_column(String(64))
+    accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    user: Mapped[User] = relationship(back_populates='consents')

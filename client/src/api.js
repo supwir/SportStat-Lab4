@@ -1,6 +1,6 @@
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
-export function getToken(){return localStorage.getItem('sportstat_token') || ''}
-export function setToken(token){if(token)localStorage.setItem('sportstat_token',token);else localStorage.removeItem('sportstat_token')}
+export function getToken(){return sessionStorage.getItem('sportstat_token') || ''}
+export function setToken(token){if(token)sessionStorage.setItem('sportstat_token',token);else sessionStorage.removeItem('sportstat_token')}
 export async function api(path, opts={}) {
   const isFile=opts.body instanceof FormData;
   const headers={...opts.headers};
