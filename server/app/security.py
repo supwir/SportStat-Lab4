@@ -1,5 +1,6 @@
 """Password hashing, bounded-lifetime JWT access and refresh tokens."""
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 import bcrypt
@@ -43,26 +44,39 @@ def make_token(user: User, token_type: str = 'access') -> str:
     days = max(1, min(int(os.getenv('JWT_REFRESH_DAYS', '7')), 30))
     ttl = timedelta(minutes=minutes) if token_type == 'access' else timedelta(days=days)
     now = datetime.now(timezone.utc)
-    return jwt.encode({'sub': str(user.id), 'iat': now, 'exp': now + ttl, 'typ': token_type}, SECRET, algorithm=ALGORITHM)
+    payload={'sub': str(user.id), 'iat': now, 'exp': now + ttl, 'typ': token_type, 'ver': user.token_version}
+    if token_type=='refresh':
+        payload['csrf']=secrets.token_urlsafe(32)
+    return jwt.encode(payload, SECRET, algorithm=ALGORITHM)
 
 
-def decode_token(raw: str, expected_type: str = 'access') -> UUID:
+def decode_claims(raw: str, expected_type: str = 'access') -> dict:
     try:
         payload = jwt.decode(raw, SECRET, algorithms=[ALGORITHM], options={'require': ['sub','exp','iat','typ']})
         if payload['typ'] != expected_type:
             raise jwt.InvalidTokenError('Wrong token type')
-        return UUID(payload['sub'])
+        UUID(payload['sub'])
+        return payload
     except (jwt.PyJWTError, KeyError, TypeError, ValueError):
         raise HTTPException(status_code=401, detail='Недействительная или истёкшая сессия')
+
+
+def decode_token(raw: str, expected_type: str = 'access') -> UUID:
+    return UUID(decode_claims(raw, expected_type)['sub'])
+
+
+def verified_token_user(db: Session, raw: str, expected_type: str = 'access') -> User:
+    claims = decode_claims(raw, expected_type)
+    user = db.get(User, UUID(claims['sub']))
+    if user is None or claims.get('ver') != user.token_version:
+        raise HTTPException(status_code=401, detail='Сессия отозвана или учётная запись отсутствует')
+    return user
 
 
 def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User:
     if not credentials or credentials.scheme.lower() != 'bearer':
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Необходимо войти в аккаунт')
-    user = db.get(User, decode_token(credentials.credentials))
-    if user is None:
-        raise HTTPException(status_code=401, detail='Пользователь не найден')
-    return user
+    return verified_token_user(db, credentials.credentials)
 
 
 def require_admin(user: User = Depends(current_user)) -> User:

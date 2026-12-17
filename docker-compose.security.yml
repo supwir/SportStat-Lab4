@@ -1,0 +1,29 @@
+# Add this AFTER base and privacy compose. Preserves existing Windows ports and .env.
+# docker compose -f docker-compose.yml -f docker-compose.privacy.yml -f docker-compose.security.yml up --build -d
+services:
+  migrate:
+    build:
+      context: ./server
+      args:
+        INSTALL_TEST_DEPS: "0"
+    restart: "no"
+    command: ["sh", "-c", "alembic upgrade head && python scripts/setup_roles.py"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sportstat}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-sportstat}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Generate APP_DB_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      SEED_DEMO: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+  backend:
+    # The long-lived API process no longer has owner/superuser DB credentials.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://sportstat_runtime:${APP_DB_PASSWORD:?Generate APP_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB:-sportstat}
+      APP_DB_PASSWORD: ""  # never give the backend a separate DB owner credential
+      REQUIRE_DB_LEAST_PRIVILEGE: "true"
+      PD_OPERATOR_GROUP: "${PD_OPERATOR_GROUP:-НЕ УКАЗАН: группа}"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully

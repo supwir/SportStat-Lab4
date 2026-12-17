@@ -6,6 +6,8 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && if [ "$INSTALL_TEST_DEPS" = "1" ]; then pip install --no-cache-dir -r requirements-dev.txt; fi
 COPY alembic.ini ./
 COPY migrations ./migrations
+COPY sql ./sql
+COPY scripts ./scripts
 COPY app ./app
 COPY tests ./tests
 EXPOSE 8000

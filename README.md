@@ -1,19 +1,51 @@
-## Обновление v0.3 — роли и персональные данные
+# SportStat v0.4 — практическая работа №2: информационная безопасность
 
-При регистрации выбираются **спортсмен** или **тренер**; нужно отдельно согласиться с обработкой персональных данных. У спортсмена есть независимое разрешение на сохранение роста, веса и пульса. Тренер не получает автоматического доступа к дневникам. В базе хранятся дата, версия и SHA-256 текста принятого согласия. Учётные записи старой версии подтверждают согласие после входа.
+Проект обновлён по методичке преподавателя «Обеспечение информационной безопасности»: PostgreSQL с ограниченной ролью, защита журнала аудита, серверная валидация, bcrypt, JWT, IDOR, защита cookie/CSRF, публичные документы 152-ФЗ, регистрация отдельного согласия с версией/временем/IP и cookie-баннер.
 
-**Важно:** в `.env` задайте `PD_OPERATOR_NAME`, `PD_OPERATOR_ADDRESS`, `PD_OPERATOR_EMAIL` перед любой публичной публикацией; юридические документы являются шаблонами учебного прототипа. См. [`docs/ПЕРСОНАЛЬНЫЕ_ДАННЫЕ.md`](docs/ПЕРСОНАЛЬНЫЕ_ДАННЫЕ.md). Этот релиз нельзя считать юридически готовым к обработке реальных медицинских данных.
+**Важно:** опубликование на реальном сайте требует юридического оформления, заполнения реальных реквизитов, возможно — уведомления Роскомнадзора, проверки локализации и HTTPS. Учебная реализация **не является подтверждением полного соответствия 152-ФЗ**. Не вводите настоящие медицинские данные до завершения этой проверки.
 
-**Обновить существующий Docker без потери БД:**
+## Обновление установленного v0.3 на Windows без потери базы данных
 
-```powershell
-# В папке SportStat-Lab4, предварительно сделав резервную копию БД:
-docker compose up --build -d
-docker compose exec backend alembic current
-docker compose exec backend pytest -q
-```
+1. Сделайте резервную копию БД. Для PostgreSQL в стандартном Docker-контейнере:
 
-Не используйте `docker compose down -v`: удалится том с данными PostgreSQL. Если оба проекта запущены, сохраните используемые у вас порты `5434`, `8001`, `5174`.
+   ```powershell
+   docker compose -f docker-compose.yml -f docker-compose.privacy.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" > /tmp/backup_v03.sql'
+   docker cp sportstat-lab4-db-1:/tmp/backup_v03.sql "$HOME\Desktop\SportStat_before_security_v04.sql"
+   ```
+
+2. В папке проекта `SportStat-Lab4` должен быть применён архив `SportStat_Lab4_v0.4_SECURITY_PATCH.zip` с помощью `APPLY_V04.ps1`. Он **не перезаписывает** `.env`, `docker-compose.yml`, `.git` и не удаляет том PostgreSQL. Отдельный пароль `APP_DB_PASSWORD` генерируется и добавляется в `.env` автоматически, если его нет.
+3. Запускать с **тремя compose-файлами** (последний переключает API на ограниченную роль):
+
+   ```powershell
+   docker compose -f docker-compose.yml -f docker-compose.privacy.yml -f docker-compose.security.yml config --quiet
+   docker compose -f docker-compose.yml -f docker-compose.privacy.yml -f docker-compose.security.yml up --build -d --force-recreate
+   docker compose -f docker-compose.yml -f docker-compose.privacy.yml -f docker-compose.security.yml ps
+   docker compose -f docker-compose.yml -f docker-compose.privacy.yml -f docker-compose.security.yml run --rm --no-deps migrate alembic current
+   docker compose -f docker-compose.yml -f docker-compose.privacy.yml -f docker-compose.security.yml exec backend pytest -q
+   docker compose -f docker-compose.yml -f docker-compose.privacy.yml -f docker-compose.security.yml exec backend python scripts/check_db_grants.py
+   ```
+
+   Миграции проверяются через **отдельный сервис `migrate`**, работающий под учётной записью владельца схемы. Команду `alembic current` нельзя выполнять в `backend`: этот контейнер намеренно использует роль `sportstat_runtime`, не имеющую доступа к `alembic_version`. Должна быть ревизия `0003_security`; операции изменения/удаления журнала для runtime-роли должны быть запрещены. Не выполняйте `docker compose down -v` — это уничтожит том с данными.
+4. При локальном доступе через обычный `docker-compose.yml` проверьте порты из `docker compose ... ps`. На компьютере с двумя SportStat по-прежнему может использоваться `DB_HOST_PORT=5434`. **Не меняйте действующие порты без необходимости**.
+5. Регистрационные согласия v0.3 потребуется подтвердить повторно, так как изменился текст документа (версия `2026-12-17.2`). Ранее введённые тренировки и аккаунты не удаляются.
+6. Реквизиты из `.env` (`PD_OPERATOR_NAME`, `PD_OPERATOR_ADDRESS`, `PD_OPERATOR_EMAIL`, `PD_OPERATOR_GROUP`) указываются настоящие перед публикацией. Не добавляйте `.env` в Git.
+
+## Как показать преподавателю
+
+- `/privacy` — политика, `/consent` — отдельное согласие, `/terms` — отдельное соглашение, `/cookies` — объяснение cookies и изменение выбора.
+- Регистрация без отметки на отдельное согласие блокируется; тренер не видит чужой дневник.
+- `SELECT email,password_hash FROM users` (без демонстрации реальных email) — пароли не открытые.
+- Проверка SQL-привилегий — `server/scripts/check_db_grants.py` и `sql/roles.sql`.
+- 22 теста в локальной тестовой среде: для окончательной сдачи повторить в Docker с **реальным** пакетом bcrypt и PostgreSQL.
+- Заполненные таблицы: `docs/ПР2_ИБ_ИНВЕНТАРИЗАЦИЯ.md`, `docs/SECURITY_MATRIX.md`, `docs/ПР2_ИБ_ПРОВЕРКА.md`.
+
+## Известные ограничения
+
+- Лимитер входов работает в памяти одного процесса; при нескольких репликах заменить на Redis.
+- Cookies с Secure отправляются только по HTTPS в production. Локальный HTTP — демонстрационный режим, не публичный сервер.
+- Аудит запрещено изменять runtime-пользователю в PostgreSQL, но администратор СУБД и владелец БД сохраняют привилегии. Не путать запрет роли с криптографически неизменяемым архивом.
+- Refresh-токены обновляются и отзываются при выходе для **всей учётной записи**. Одноразовые refresh-токены и детектор повторного использования пока не реализованы.
+- Данные в резервных копиях и обслуживание инцидентов требуют отдельного организационного регламента.
 
 ---
 

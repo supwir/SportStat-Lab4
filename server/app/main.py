@@ -6,7 +6,7 @@ import os
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, Request
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -16,7 +16,8 @@ from .database import Base, engine, get_db, SessionLocal
 from . import models as M
 from .schemas import RegisterIn, LoginIn, ProfileIn, MeasurementIn, ActivityIn, TokenOut, RefreshIn, DeleteAccountIn, ConsentAcceptIn
 from .privacy import documents, save_consent, has_consent, ensure_health
-from .security import current_user, hash_password, verify_password, make_token, decode_token, require_admin, validate_production_settings
+from .security import current_user, hash_password, verify_password, make_token, decode_claims, verified_token_user, require_admin, validate_production_settings
+from .web_security import client_ip, check_login_attempts, record_failure, clear_failures, set_auth_cookies, clear_auth_cookies, require_cookie_csrf
 
 SPORT_NAMES = [('Бег', 'км'), ('Силовая подготовка', 'кг'), ('Плавание', 'м'), ('Велоспорт', 'км'), ('Футбол', 'мин'), ('Лыжные гонки', 'км'), ('Другое', '')]
 METRIC_UNITS = {'distance_km':'км', 'duration_min':'мин', 'avg_hr_bpm':'уд/мин', 'calories_kcal':'ккал', 'pace_min_km':'мин/км', 'elevation_m':'м'}
@@ -64,6 +65,28 @@ async def lifespan(app: FastAPI):
         op=documents()['operator']
         if any('НЕ УКАЗАН' in x for x in op.values()):
             raise RuntimeError('Fill PD_OPERATOR_NAME, PD_OPERATOR_ADDRESS, PD_OPERATOR_EMAIL before production')
+    # Enforce SQL least privilege when security compose or production is in use.
+    if os.getenv('REQUIRE_DB_LEAST_PRIVILEGE','false').lower()=='true':
+        # The test suite creates an isolated SQLite database in-process.  The
+        # runtime privilege queries below are PostgreSQL-only; never execute
+        # them against SQLite.  In a non-test (or production) run, fail closed
+        # rather than silently accepting a non-PostgreSQL database.
+        is_isolated_sqlite_test = (
+            engine.dialect.name == 'sqlite'
+            and os.getenv('TESTING', '').lower() == 'true'
+            and os.getenv('APP_ENV', 'development').lower() != 'production'
+        )
+        if not is_isolated_sqlite_test:
+            if engine.dialect.name != 'postgresql':
+                raise RuntimeError('Least-privilege mode requires PostgreSQL')
+            from sqlalchemy import text
+            with engine.connect() as conn:
+                role = conn.execute(text('SELECT current_user')).scalar()
+                can_delete = conn.execute(text("SELECT has_table_privilege(current_user, 'audit_events', 'DELETE')")).scalar()
+                can_update = conn.execute(text("SELECT has_table_privilege(current_user, 'audit_events', 'UPDATE')")).scalar()
+                can_truncate = conn.execute(text("SELECT has_table_privilege(current_user, 'audit_events', 'TRUNCATE')")).scalar()
+                if role != 'sportstat_runtime' or can_delete or can_update or can_truncate:
+                    raise RuntimeError('Insecure PostgreSQL runtime grants: must use the restricted audit role')
     # Docker entrypoint applies Alembic before starting the API.
     # Isolated SQLite unit tests use create_all only for their ephemeral database.
     if os.getenv('TESTING') == 'true':
@@ -72,9 +95,9 @@ async def lifespan(app: FastAPI):
         seed_database(db)
     yield
 
-app=FastAPI(title='SportStat API', version='0.2.0', description='Личный дневник уже состоявшихся тренировок и соревнований', lifespan=lifespan)
+app=FastAPI(title='SportStat API', version='0.4.0', description='Личный дневник уже состоявшихся тренировок и соревнований', lifespan=lifespan)
 allowed_origins=os.getenv('CORS_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(',')
-app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_credentials=False, allow_methods=['GET','POST','PUT','DELETE'], allow_headers=['Authorization','Content-Type'])
+app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_credentials=False, allow_methods=['GET','POST','PUT','DELETE'], allow_headers=['Authorization','Content-Type','X-CSRF-Token'])
 
 
 @app.middleware('http')
@@ -100,9 +123,9 @@ async def handle_validation_error(request: Request, exc: RequestValidationError)
     return JSONResponse(status_code=422, content={'error':'Ошибка валидации запроса', 'detail': problems})
 
 
-def audit(db: Session, event_type: str, user: M.User | None = None, resource_type: str = '', resource_id: str = ''):
+def audit(db: Session, event_type: str, user: M.User | None = None, resource_type: str = '', resource_id: str = '', ip: str = ''):
     db.add(M.AuditEvent(user_id=user.id if user else None, event_type=event_type,
-                        resource_type=resource_type, resource_id=str(resource_id)[:80]))
+                        resource_type=resource_type, resource_id=str(resource_id)[:80],ip_address=ip[:45]))
 
 
 def require_data_consent(user: M.User = Depends(current_user), db: Session = Depends(get_db)):
@@ -121,8 +144,14 @@ def user_out(user: M.User):
     return {'id':str(user.id),'email':user.email,'role':user.role,'full_name':user.display_name or (user.athlete.full_name if user.athlete else '')}
 
 
-def auth_out(user:M.User):
-    return {'access_token':make_token(user),'refresh_token':make_token(user,'refresh'),'token_type':'bearer','user':user_out(user)}
+def auth_out(user:M.User,response:Response):
+    refresh=make_token(user,'refresh')
+    set_auth_cookies(response,refresh)
+    # Never expose long-lived browser refresh credentials to JS. Isolated legacy
+    # API tests deliberately opt into a response field for compatibility.
+    return {'access_token':make_token(user),
+            'refresh_token':refresh if os.getenv('TESTING')=='true' else None,
+            'token_type':'bearer','user':user_out(user)}
 
 
 def activity_to_dict(a:M.ActivityRecord, include_health:bool=True):
@@ -174,10 +203,10 @@ def replace_details(a:M.ActivityRecord, payload:ActivityIn):
 
 @app.get('/health')
 def health():
-    return {'status':'ok','service':'SportStat API','version':'0.2.0'}
+    return {'status':'ok','service':'SportStat API','version':'0.4.0'}
 
 @app.post('/auth/register',status_code=201,response_model=TokenOut)
-def register(data:RegisterIn,db:Session=Depends(get_db)):
+def register(data:RegisterIn,request:Request,response:Response,db:Session=Depends(get_db)):
     email=data.email.lower().strip()
     if db.scalar(select(M.User).where(M.User.email==email)):
         raise HTTPException(status_code=409,detail='Этот email уже зарегистрирован')
@@ -187,11 +216,11 @@ def register(data:RegisterIn,db:Session=Depends(get_db)):
     if data.role=='athlete':
         user.athlete=M.Athlete(full_name=data.full_name)
     db.add(user);db.flush()
-    save_consent(db,user,'personal_data')
+    save_consent(db,user,'personal_data',client_ip(request))
     if data.role=='athlete' and data.health_data_consent:
-        save_consent(db,user,'health_data')
-    audit(db,'auth.register',user,'user',str(user.id));db.commit();db.refresh(user)
-    return auth_out(user)
+        save_consent(db,user,'health_data',client_ip(request))
+    audit(db,'auth.register',user,'user',str(user.id),client_ip(request));db.commit();db.refresh(user)
+    return auth_out(user,response)
 
 @app.get('/privacy/documents')
 def privacy_documents():
@@ -206,13 +235,13 @@ def privacy_status(user:M.User=Depends(current_user),db:Session=Depends(get_db))
 
 
 @app.post('/privacy/accept')
-def privacy_accept(data:ConsentAcceptIn,user:M.User=Depends(current_user),db:Session=Depends(get_db)):
+def privacy_accept(data:ConsentAcceptIn,request:Request,user:M.User=Depends(current_user),db:Session=Depends(get_db)):
     if not data.accepted:
         raise HTTPException(status_code=422,detail='Нельзя сохранить согласие без явного подтверждения')
     if data.consent_version != documents()['version']:
         raise HTTPException(status_code=409,detail='Редакция документа изменилась. Перечитайте согласие')
-    save_consent(db,user,data.consent_type)
-    audit(db,'privacy.consent_accepted',user,'consent',data.consent_type)
+    save_consent(db,user,data.consent_type,client_ip(request))
+    audit(db,'privacy.consent_accepted',user,'consent',data.consent_type,client_ip(request))
     db.commit()
     return privacy_status(user,db)
 
@@ -226,33 +255,55 @@ def coach_overview(user:M.User=Depends(require_data_consent)):
 
 
 @app.post('/auth/login',response_model=TokenOut)
-def login(data:LoginIn,db:Session=Depends(get_db)):
+def login(data:LoginIn,request:Request,response:Response,db:Session=Depends(get_db)):
+    check_login_attempts(data.email,request)
     user=db.scalar(select(M.User).where(M.User.email==data.email.lower().strip()))
     if not user or not verify_password(data.password,user.password_hash):
-        audit(db,'auth.login_failed')
+        record_failure(data.email,request)
+        audit(db,'auth.login_failed',ip=client_ip(request))
         db.commit()
         raise HTTPException(status_code=401,detail='Неверный email или пароль')
-    audit(db,'auth.login_success',user,'user',str(user.id))
+    clear_failures(data.email,request)
+    audit(db,'auth.login_success',user,'user',str(user.id),client_ip(request))
     db.commit()
-    return auth_out(user)
+    return auth_out(user,response)
 
 @app.post('/auth/refresh', response_model=TokenOut)
-def refresh_token(data: RefreshIn, db: Session = Depends(get_db)):
-    user = db.get(M.User, decode_token(data.refresh_token, 'refresh'))
-    if user is None:
-        raise HTTPException(status_code=401, detail='Учётная запись не найдена')
-    audit(db,'auth.token_refresh',user,'user',str(user.id))
+def refresh_token(request:Request,response:Response,data:RefreshIn | None = None,db:Session=Depends(get_db)):
+    cookie=request.cookies.get('sportstat_refresh')
+    raw=data.refresh_token if data is not None else cookie
+    if not raw:
+        raise HTTPException(status_code=401,detail='Сессия истекла, войдите снова')
+    claims=decode_claims(raw, 'refresh')
+    if data is None:  # browser cookie flow: SameSite + CSRF double-submit
+        require_cookie_csrf(request,claims)
+    user=verified_token_user(db,raw,'refresh')
+    audit(db,'auth.token_refresh',user,'user',str(user.id),client_ip(request))
     db.commit()
-    return auth_out(user)
+    return auth_out(user,response)
+
+
+@app.post('/auth/logout',status_code=204)
+def logout(request:Request,response:Response,db:Session=Depends(get_db)):
+    raw=request.cookies.get('sportstat_refresh')
+    if raw:
+        claims=decode_claims(raw,'refresh')
+        require_cookie_csrf(request,claims)
+        user=verified_token_user(db,raw,'refresh')
+        user.token_version+=1  # revoke prior access AND refresh tokens
+        audit(db,'auth.logout',user,'user',str(user.id),client_ip(request))
+        db.commit()
+    clear_auth_cookies(response)
 
 
 @app.delete('/auth/account',status_code=204)
-def delete_account(data: DeleteAccountIn, user: M.User = Depends(current_user), db: Session = Depends(get_db)):
+def delete_account(data: DeleteAccountIn, response: Response, user: M.User = Depends(current_user), db: Session = Depends(get_db)):
     if not verify_password(data.password, user.password_hash):
         raise HTTPException(status_code=403, detail='Неверный пароль')
     db.add(M.AuditEvent(user_id=None,event_type='auth.account_deleted',resource_type='user'))
     db.delete(user)
     db.commit()
+    clear_auth_cookies(response)
 
 
 @app.get('/admin/users')

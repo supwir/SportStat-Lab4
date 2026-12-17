@@ -36,3 +36,31 @@
 .security-panel { margin-top:22px; display:grid; gap:12px; padding:22px; }
 .security-panel h3 { display:flex; align-items:center; gap:10px; margin:0; }
 .security-panel p { margin:0; }
+
+/* v0.4 security, legal pages, and cookie consent */
+.ss-app-area{min-height:calc(100vh - 60px)}
+.ss-global-footer{position:relative;z-index:5;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:12px 28px;background:#101a28;color:#b9c9d9;padding:18px 24px;font-size:12px}
+.ss-global-footer nav{display:flex;flex-wrap:wrap;gap:9px 22px;justify-content:center}
+.ss-global-footer a{color:#d8e8f4;text-decoration:underline;text-underline-offset:3px}
+.ss-global-footer small{color:#b4c7d7}
+.ss-legal-page{min-height:75vh;background:#f3f6fa;padding:42px 18px;display:flex;justify-content:center}
+.ss-legal-card{width:min(980px,100%);background:#fff;border:1px solid #dfe7ef;border-radius:20px;padding:clamp(24px,4vw,48px);color:#15293e;box-shadow:0 12px 36px #15273c12}
+.ss-legal-head{display:flex;gap:16px;justify-content:space-between;font-size:13px;color:#566b83}
+.ss-legal-brand{font-weight:900;color:#1361a3;font-size:22px;text-decoration:none}
+.ss-legal-card h1{font-size:clamp(22px,3vw,34px);line-height:1.2;margin:24px 0}
+.ss-legal-text{white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:14px;line-height:1.7;color:#33485e}
+.ss-legal-operator,.ss-cookie-details{background:#eaf1f8;padding:18px;border-radius:12px;margin:18px 0;color:#25435c;line-height:1.5}
+.ss-legal-back{display:inline-block;margin-top:18px;color:#145ea9;text-decoration:underline}
+.ss-cookie-banner{position:fixed;bottom:0;left:0;right:0;z-index:10000;background:#102338;color:#f1f7fc;box-shadow:0 -8px 26px #0005;padding:20px 24px;display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.ss-cookie-banner>div:first-child{max-width:740px}
+.ss-cookie-banner strong{font-size:16px}
+.ss-cookie-banner p{margin:8px 0;font-size:13px;line-height:1.5;color:#d4e5f3}
+.ss-cookie-banner .ss-cookie-details{background:#1a3b54;color:#d7e7fa}
+.ss-cookie-banner .ss-cookie-details p{color:#e0eaf7}
+.ss-cookie-banner a{color:#bbdfff}
+.ss-cookie-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.ss-cookie-primary,.ss-cookie-secondary,.ss-cookie-link{border-radius:8px;border:1px solid #8eafc9;cursor:pointer;padding:10px 14px;font:inherit;font-size:13px}
+.ss-cookie-primary{background:#377fc4;border-color:#377fc4;color:#fff}
+.ss-cookie-secondary{background:#fff;color:#1a354c}
+.ss-cookie-link{background:none;color:#deeeff}
+@media(max-width:680px){.ss-cookie-banner{padding:14px}.ss-cookie-actions{width:100%;justify-content:flex-start}.ss-cookie-actions button{flex:1 1 130px}.ss-global-footer nav{gap:9px}}

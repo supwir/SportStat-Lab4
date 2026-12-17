@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime, timezone
-from sqlalchemy import String, Text, ForeignKey, Date, DateTime, Float, Integer, UniqueConstraint, Uuid, func
+from sqlalchemy import String, Text, ForeignKey, Date, DateTime, Float, Integer, UniqueConstraint, CheckConstraint, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -15,6 +15,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), default='athlete')
     display_name: Mapped[str] = mapped_column(String(150), default='')
+    token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default='0')
+    __table_args__ = (CheckConstraint("role IN ('athlete','coach','admin')", name='ck_user_role'),)
     consents: Mapped[list['UserConsent']] = relationship(back_populates='user', cascade='all, delete-orphan')
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     athlete: Mapped['Athlete'] = relationship(back_populates='user', uselist=False, cascade='all, delete-orphan')
@@ -137,6 +139,7 @@ class AuditEvent(Base):
     event_type: Mapped[str] = mapped_column(String(60), index=True)
     resource_type: Mapped[str] = mapped_column(String(60), default='')
     resource_id: Mapped[str] = mapped_column(String(80), default='')
+    ip_address: Mapped[str] = mapped_column(String(45), default='', server_default='')
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -148,5 +151,6 @@ class UserConsent(Base):
     consent_type: Mapped[str] = mapped_column(String(32), index=True)
     document_version: Mapped[str] = mapped_column(String(32))
     document_hash: Mapped[str] = mapped_column(String(64))
+    ip_address: Mapped[str] = mapped_column(String(45), default='', server_default='')
     accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     user: Mapped[User] = relationship(back_populates='consents')

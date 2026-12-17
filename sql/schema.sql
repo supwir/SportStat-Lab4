@@ -15,8 +15,10 @@ CREATE TABLE users (
 	password_hash VARCHAR(255) NOT NULL, 
 	role VARCHAR(20) NOT NULL, 
 	display_name VARCHAR(150) NOT NULL, 
+	token_version INTEGER DEFAULT '0' NOT NULL, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
-	PRIMARY KEY (id)
+	PRIMARY KEY (id), 
+	CONSTRAINT ck_user_role CHECK (role IN ('athlete','coach','admin'))
 );
 CREATE UNIQUE INDEX ix_users_email ON users (email);
 
@@ -39,6 +41,7 @@ CREATE TABLE audit_events (
 	event_type VARCHAR(60) NOT NULL, 
 	resource_type VARCHAR(60) NOT NULL, 
 	resource_id VARCHAR(80) NOT NULL, 
+	ip_address VARCHAR(45) DEFAULT '' NOT NULL, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE SET NULL
@@ -62,6 +65,7 @@ CREATE TABLE user_consents (
 	consent_type VARCHAR(32) NOT NULL, 
 	document_version VARCHAR(32) NOT NULL, 
 	document_hash VARCHAR(64) NOT NULL, 
+	ip_address VARCHAR(45) DEFAULT '' NOT NULL, 
 	accepted_at TIMESTAMP WITH TIME ZONE NOT NULL, 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE
@@ -84,9 +88,9 @@ CREATE TABLE activity_records (
 	FOREIGN KEY(athlete_id) REFERENCES athletes (id) ON DELETE CASCADE, 
 	FOREIGN KEY(sport_type_id) REFERENCES sport_types (id)
 );
-CREATE INDEX ix_activity_records_occurred_at ON activity_records (occurred_at);
 CREATE INDEX ix_activity_records_activity_type ON activity_records (activity_type);
 CREATE INDEX ix_activity_records_athlete_id ON activity_records (athlete_id);
+CREATE INDEX ix_activity_records_occurred_at ON activity_records (occurred_at);
 
 CREATE TABLE athlete_measurements (
 	id SERIAL NOT NULL, 

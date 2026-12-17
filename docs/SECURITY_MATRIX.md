@@ -1,20 +1,28 @@
-# ЛР4 — матрица соответствия требованиям безопасности
+# Матрица информационной безопасности SportStat v0.4 — Практическая работа №2
 
-| Требование методички | Реализация / статус |
-| --- | --- |
-| Идентификация и аутентификация | `/auth/register`, `/auth/login`, UUID пользователя — реализовано |
-| Разграничение доступа | `require_admin`, `find_activity` по athlete_id — реализовано на API |
-| Хеширование паролей | bcrypt, хранится `password_hash` — реализовано |
-| Аудит событий | `audit_events`: входы, записи и импорт — реализовано |
-| Целостность данных | PK, FK, UNIQUE — реализовано в моделях, CHECK-ограничения пока не полные |
-| Защита каналов связи | Caddy HTTPS в production-шаблоне — подготовлено, внешний сервер не проверен |
-| Удаление персональных данных | `DELETE /auth/account` и каскадные связи — реализовано в API; UI отсутствует |
-| Проверенные криптографические библиотеки | bcrypt, PyJWT (HS256) — реализовано |
-| Передача токенов | Authorization: Bearer — реализовано; HTTPS только в production-шаблоне |
-| Срок жизни токенов | access=60 мин, refresh=7 дней, `/auth/refresh` — реализовано; отзыв refresh не реализован |
-| SQL-инъекции | SQLAlchemy ORM, параметризованные выражения — реализовано |
-| XSS | React по умолчанию экранирует вывод; целевая проверка ещё нужна |
-| CSRF | Cookie-аутентификация отсутствует; токены заголовка Authorization, CSRF-token не применён |
-| IDOR | Каждая запись сверяется с athlete_id токена — реализовано |
-| Ограничение файлов | CSV до 1 МБ, проверка формата — реализовано |
-| Серверная валидация | Pydantic схемы + проверка формата CSV — реализовано |
+| Уровень | Угроза | Мера | Реализация |
+| --- | --- | --- | --- |
+| СУБД | Утечка паролей | Хеширование bcrypt | `server/app/security.py`, `users.password_hash` |
+| СУБД | Эскалация привилегий | Непривилегированная роль `sportstat_runtime`, GRANT/REVOKE | `sql/roles.sql`, `server/scripts/setup_roles.py`, `docker-compose.security.yml` |
+| СУБД | Подмена/удаление журнала | Only SELECT+INSERT для runtime, запрещены UPDATE/DELETE/TRUNCATE | `audit_events`, `server/scripts/check_db_grants.py` |
+| СУБД | Повреждение связей/ролей | PK, FK, UNIQUE, CHECK | `server/app/models.py`, `server/migrations/versions/0003_security_sessions.py` |
+| Сервер | SQL-инъекции | ORM с привязкой параметров | `server/app/main.py` |
+| Сервер | IDOR | Проверка `athlete_id` и серверных ролей | `main.py::find_activity`, `security.py::require_admin` |
+| Сервер | Подделка данных | Pydantic validation, CSV limits | `schemas.py`, `main.py` |
+| Сервер | Подбор пароля | HTTP 429 после 5 ошибок в течение 15 минут (один процесс) | `web_security.py`; для нескольких реплик нужен Redis |
+| Сервер | Перехват/повторное использование токена | JWT exp, HttpOnly refresh cookie, `token_version` при logout | `security.py`, `web_security.py`, `main.py` |
+| Сервер | Утечка секретов | `.env` вне Git, отдельный пароль БД приложения | `.gitignore`, `.env.example` |
+| Сервер | Недостаток аудита | Входы, неудачные попытки, операции, IP и время | `main.py::audit`, `audit_events` |
+| Клиент | XSS | Стандартное React экранирование; без HTML-инъекций | `client/src/App.jsx`, `LegalAndCookies.jsx` |
+| Клиент | CSRF | SameSite=Lax, проверяемый CSRF header для cookie refresh/logout | `client/src/api.js`, `server/app/web_security.py` |
+| Клиент | Кража access JWT из localStorage | Только JS-память, восстановление из HttpOnly refresh | `client/src/api.js` |
+| РКН | Отсутствие политики | Отдельная публичная страница/ссылка | `/privacy`, `privacy.py`, `LegalAndCookies.jsx` |
+| РКН | Скрытое/предустановленное согласие | Отдельный документ, неотмеченный чекбокс, блокировка, IP+версия+время | `/consent`, `/auth/register`, `user_consents` |
+| РКН | Смешение соглашения с согласием | Отдельная страница условий | `/terms` |
+| РКН | Cookies без выбора | Баннер, отказ от необязательных, нет трекеров | `CookieBanner` |
+| РКН | Отсутствие реквизитов | Параметры оператора через `.env`; заполнить перед публикацией | `/privacy`, `PD_OPERATOR_*` |
+| РКН | Нет права на удаление | `DELETE /auth/account`; отзыв физиологии | `main.py`, `AccountDeletePanel` |
+| РКН | Нет HTTPS и локализации | Шаблон Caddy, подготовка сервера/провайдера | `docker-compose.prod.yml`, развёртывание не подтверждено |
+| РКН | Неуведомление регулятора | Организационный шаг через портал РКН | Не выполнен, не может быть заменён кодом |
+
+См. `ПР2_ИБ_ИНВЕНТАРИЗАЦИЯ.md` и `ПР2_ИБ_ПРОВЕРКА.md`.
