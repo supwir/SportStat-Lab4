@@ -16,6 +16,7 @@ CREATE TABLE users (
 	role VARCHAR(20) NOT NULL, 
 	display_name VARCHAR(150) NOT NULL, 
 	token_version INTEGER DEFAULT '0' NOT NULL, 
+	coach_discoverable BOOLEAN DEFAULT 'false' NOT NULL, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	PRIMARY KEY (id), 
 	CONSTRAINT ck_user_role CHECK (role IN ('athlete','coach','admin'))
@@ -46,8 +47,27 @@ CREATE TABLE audit_events (
 	PRIMARY KEY (id), 
 	FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE SET NULL
 );
-CREATE INDEX ix_audit_events_event_type ON audit_events (event_type);
 CREATE INDEX ix_audit_events_user_id ON audit_events (user_id);
+CREATE INDEX ix_audit_events_event_type ON audit_events (event_type);
+
+CREATE TABLE coach_links (
+	id UUID NOT NULL, 
+	athlete_user_id UUID NOT NULL, 
+	coach_user_id UUID NOT NULL, 
+	status VARCHAR(16) DEFAULT 'pending' NOT NULL, 
+	share_trainings BOOLEAN DEFAULT 'false' NOT NULL, 
+	share_competitions BOOLEAN DEFAULT 'false' NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	responded_at TIMESTAMP WITH TIME ZONE, 
+	updated_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_coach_links_pair UNIQUE (athlete_user_id, coach_user_id), 
+	CONSTRAINT ck_coach_link_status CHECK (status IN ('pending','accepted','declined','revoked')), 
+	FOREIGN KEY(athlete_user_id) REFERENCES users (id) ON DELETE CASCADE, 
+	FOREIGN KEY(coach_user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_coach_links_athlete_user_id ON coach_links (athlete_user_id);
+CREATE INDEX ix_coach_links_coach_user_id ON coach_links (coach_user_id);
 
 CREATE TABLE exercise_catalog (
 	id SERIAL NOT NULL, 
@@ -70,8 +90,8 @@ CREATE TABLE user_consents (
 	PRIMARY KEY (id), 
 	FOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE
 );
-CREATE INDEX ix_user_consents_user_id ON user_consents (user_id);
 CREATE INDEX ix_user_consents_consent_type ON user_consents (consent_type);
+CREATE INDEX ix_user_consents_user_id ON user_consents (user_id);
 
 CREATE TABLE activity_records (
 	id UUID NOT NULL, 
@@ -88,9 +108,9 @@ CREATE TABLE activity_records (
 	FOREIGN KEY(athlete_id) REFERENCES athletes (id) ON DELETE CASCADE, 
 	FOREIGN KEY(sport_type_id) REFERENCES sport_types (id)
 );
-CREATE INDEX ix_activity_records_activity_type ON activity_records (activity_type);
 CREATE INDEX ix_activity_records_athlete_id ON activity_records (athlete_id);
 CREATE INDEX ix_activity_records_occurred_at ON activity_records (occurred_at);
+CREATE INDEX ix_activity_records_activity_type ON activity_records (activity_type);
 
 CREATE TABLE athlete_measurements (
 	id SERIAL NOT NULL, 
@@ -102,6 +122,30 @@ CREATE TABLE athlete_measurements (
 	PRIMARY KEY (id), 
 	FOREIGN KEY(athlete_id) REFERENCES athletes (id) ON DELETE CASCADE
 );
+
+CREATE TABLE coach_permission_events (
+	id SERIAL NOT NULL, 
+	link_id UUID NOT NULL, 
+	action VARCHAR(24) NOT NULL, 
+	share_trainings BOOLEAN NOT NULL, 
+	share_competitions BOOLEAN NOT NULL, 
+	ip_address VARCHAR(45) NOT NULL, 
+	occurred_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(link_id) REFERENCES coach_links (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_coach_permission_events_link_id ON coach_permission_events (link_id);
+
+CREATE TABLE coach_recommendations (
+	id UUID NOT NULL, 
+	link_id UUID NOT NULL, 
+	title VARCHAR(120) NOT NULL, 
+	body TEXT NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(link_id) REFERENCES coach_links (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_coach_recommendations_link_id ON coach_recommendations (link_id);
 
 CREATE TABLE competition_results (
 	id SERIAL NOT NULL, 

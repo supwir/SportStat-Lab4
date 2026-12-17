@@ -10,13 +10,14 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM sportstat_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   users, athletes, athlete_measurements, activity_records,
   training_exercises, exercise_sets, training_metrics,
-  competition_results, imports, user_consents
+  competition_results, imports, user_consents,
+  coach_links, coach_recommendations
 TO sportstat_runtime;
 -- Read-only reference data, except catalog seeding at app boot on first start.
 GRANT SELECT, INSERT ON sport_types, exercise_catalog TO sportstat_runtime;
 -- The logger can add records; no UPDATE/DELETE/TRUNCATE for runtime role.
 REVOKE ALL ON audit_events FROM PUBLIC;
-GRANT SELECT, INSERT ON audit_events TO sportstat_runtime;
-REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM sportstat_runtime;
+GRANT SELECT, INSERT ON audit_events, coach_permission_events TO sportstat_runtime;
+REVOKE UPDATE, DELETE, TRUNCATE ON audit_events, coach_permission_events FROM sportstat_runtime;
 -- Sequence use for auto-generated IDs; does not grant schema/table DDL rights.
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO sportstat_runtime;

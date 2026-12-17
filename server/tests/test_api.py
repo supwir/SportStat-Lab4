@@ -12,7 +12,7 @@ def test_registration_and_activity_round_trip():
     with TestClient(app) as client:
         import uuid
         email=f'test-{uuid.uuid4().hex}@example.org'
-        reg=client.post('/auth/register',json={'email':email,'password':'Password123!','full_name':'Тестовый Спортсмен','role':'athlete','personal_data_consent':True,'health_data_consent':True,'consent_version':'2026-12-17.2'})
+        reg=client.post('/auth/register',json={'email':email,'password':'Password123!','full_name':'Тестовый Спортсмен','role':'athlete','personal_data_consent':True,'health_data_consent':True,'consent_version':'2026-12-17.3'})
         assert reg.status_code==201,reg.text
         headers={'Authorization':'Bearer '+reg.json()['access_token']}
         sports=client.get('/sports').json()
@@ -35,7 +35,7 @@ def test_unauthorized_and_data_validation():
 def _register(client, name='Тестовый атлет'):
     import uuid
     email=f'{uuid.uuid4().hex}@example.org'
-    resp=client.post('/auth/register',json={'email':email,'password':'Password123!','full_name':name,'role':'athlete','personal_data_consent':True,'health_data_consent':True,'consent_version':'2026-12-17.2'})
+    resp=client.post('/auth/register',json={'email':email,'password':'Password123!','full_name':name,'role':'athlete','personal_data_consent':True,'health_data_consent':True,'consent_version':'2026-12-17.3'})
     assert resp.status_code==201,resp.text
     return {'Authorization':'Bearer '+resp.json()['access_token']}
 

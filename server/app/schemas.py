@@ -113,3 +113,30 @@ class ConsentAcceptIn(BaseModel):
     consent_type: Literal['personal_data', 'health_data']
     consent_version: str
     accepted: bool
+
+
+# Athlete–coach connection (SportStat v0.5)
+class CoachDiscoverabilityIn(BaseModel):
+    discoverable: bool
+
+class CoachLinkRequestIn(BaseModel):
+    coach_id: UUID
+
+class CoachLinkResponseIn(BaseModel):
+    action: Literal['accept', 'decline']
+
+class CoachLinkPermissionsIn(BaseModel):
+    share_trainings: bool
+    share_competitions: bool
+
+class CoachRecommendationIn(BaseModel):
+    title: str = Field(min_length=2, max_length=120)
+    body: str = Field(min_length=3, max_length=2000)
+
+    @field_validator('title', 'body')
+    @classmethod
+    def no_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError('Поле не может состоять только из пробелов')
+        return value

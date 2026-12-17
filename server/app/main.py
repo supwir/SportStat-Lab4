@@ -95,7 +95,7 @@ async def lifespan(app: FastAPI):
         seed_database(db)
     yield
 
-app=FastAPI(title='SportStat API', version='0.4.0', description='Личный дневник уже состоявшихся тренировок и соревнований', lifespan=lifespan)
+app=FastAPI(title='SportStat API', version='0.5.0', description='Личный дневник уже состоявшихся тренировок и соревнований', lifespan=lifespan)
 allowed_origins=os.getenv('CORS_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(',')
 app.add_middleware(CORSMiddleware, allow_origins=allowed_origins, allow_credentials=False, allow_methods=['GET','POST','PUT','DELETE'], allow_headers=['Authorization','Content-Type','X-CSRF-Token'])
 
@@ -203,7 +203,7 @@ def replace_details(a:M.ActivityRecord, payload:ActivityIn):
 
 @app.get('/health')
 def health():
-    return {'status':'ok','service':'SportStat API','version':'0.4.0'}
+    return {'status':'ok','service':'SportStat API','version':'0.5.0'}
 
 @app.post('/auth/register',status_code=201,response_model=TokenOut)
 def register(data:RegisterIn,request:Request,response:Response,db:Session=Depends(get_db)):
@@ -247,11 +247,12 @@ def privacy_accept(data:ConsentAcceptIn,request:Request,user:M.User=Depends(curr
 
 
 @app.get('/coach/overview')
-def coach_overview(user:M.User=Depends(require_data_consent)):
+def coach_overview(user:M.User=Depends(require_data_consent), db:Session=Depends(get_db)):
     if user.role != 'coach':
         raise HTTPException(status_code=403,detail='Только для тренера')
-    return {'full_name':user.display_name,'athletes':[],
-            'message':'Доступ к данным спортсменов возможен только после их явного разрешения. В этой версии доступ не предоставляется.'}
+    links=db.scalars(select(M.CoachLink).where(M.CoachLink.coach_user_id==user.id, M.CoachLink.status=='accepted')).all()
+    return {'full_name':user.display_name,'athletes':[{'user_id':str(link.athlete_user_id), 'name':link.athlete_user.display_name,'share_trainings':link.share_trainings, 'share_competitions':link.share_competitions} for link in links if has_consent(db,link.athlete_user_id,'personal_data')],
+            'message':'Для просмотра записей требуется отдельное разрешение спортсмена. Показатели здоровья не передаются.'}
 
 
 @app.post('/auth/login',response_model=TokenOut)
@@ -533,3 +534,7 @@ def recommendations(user:M.User=Depends(require_data_consent),db:Session=Depends
     if not any(a.competition_result for a in records): tips.append({'title':'Фиксируйте результаты стартов','text':'Добавьте уже прошедшее соревнование — сможете отслеживать личные достижения.'})
     if not tips: tips.append({'title':'Продолжайте фиксировать результаты','text':'У вас уже есть данные для анализа. Сравнивайте одинаковые дисциплины и условия тренировок.'})
     return tips
+
+# SportStat v0.5: athlete-initiated coach connections and scoped data access.
+from .coach_api import router as coach_connections_router
+app.include_router(coach_connections_router)

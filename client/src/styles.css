@@ -64,3 +64,51 @@
 .ss-cookie-secondary{background:#fff;color:#1a354c}
 .ss-cookie-link{background:none;color:#deeeff}
 @media(max-width:680px){.ss-cookie-banner{padding:14px}.ss-cookie-actions{width:100%;justify-content:flex-start}.ss-cookie-actions button{flex:1 1 130px}.ss-global-footer nav{gap:9px}}
+
+
+/* SportStat v0.5 — athlete/coach relationships and scoped permissions */
+.cc-page{color:#d8e6ec;max-width:1220px;margin:0 auto;padding:10px 0 42px;display:grid;gap:21px}
+.cc-heading{display:flex;align-items:center;justify-content:space-between;gap:20px}
+.cc-heading h1{font-size:clamp(25px,3vw,34px);line-height:1.2;color:#edf6fb;margin:8px 0}
+.cc-heading p,.cc-muted{color:#91a5b4;font-size:13px;line-height:1.65;margin:5px 0 14px}
+.cc-heading-icon{width:62px;height:62px;border-radius:20px;background:#1f363b;color:#baf56a;display:grid;place-items:center}
+.cc-privacy{display:flex;gap:14px;align-items:flex-start;background:#132b2b;border:1px solid #2e5750;border-radius:14px;padding:17px 19px;color:#c5f9b9}
+.cc-privacy svg{flex-shrink:0;margin-top:3px}.cc-privacy strong{font-size:14px}.cc-privacy p{color:#b6cdc3;font-size:12px;line-height:1.65;margin:6px 0 0}
+.cc-panel{background:#121f2b;border:1px solid #283f50;border-radius:16px;padding:23px;display:grid;gap:13px}
+.cc-panel h2{color:#eef8fc;margin:0;font-size:19px;line-height:1.4}.cc-panel h3{color:#dfebf1;margin:13px 0 5px;font-size:15px}
+.cc-section-title{display:flex;align-items:center;gap:11px;color:#a8e95e}
+.cc-counter{border-radius:8px;background:#273c44;padding:4px 10px;color:#e1f1f2;font-size:12px;font-weight:800}
+.cc-search{display:flex;gap:9px;max-width:740px}.cc-search input{flex:1;min-width:0}
+.cc-page input:not([type=checkbox]),.cc-page textarea{width:100%;border:1px solid #385063;background:#101a25;color:#eff8fc;border-radius:9px;padding:12px;font:inherit;font-size:13px;outline-offset:3px}
+.cc-page input:focus,.cc-page textarea:focus{border-color:#a9e766}
+.cc-btn{font:inherit;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;background:#243b49;border:1px solid #486279;border-radius:9px;color:#eff7fc;padding:11px 15px;white-space:nowrap;transition:opacity .15s,background .15s}
+.cc-btn:hover:not(:disabled){background:#33566a}.cc-btn:disabled{opacity:.5;cursor:default}
+.cc-btn.primary{background:#baf56a;color:#122020;border-color:#baf56a}.cc-btn.primary:hover:not(:disabled){background:#d3fc9a}
+.cc-btn.secondary{background:#192c3a}.cc-btn.danger{background:#39262e;border-color:#774352;color:#ffbac0}.cc-btn.danger:hover:not(:disabled){background:#4f2c3b}
+.cc-list{display:grid;gap:11px}.cc-person{display:flex;align-items:center;gap:13px;flex-wrap:wrap;border-bottom:1px solid #30434e;padding:12px 0}
+.cc-person:last-child{border-bottom:0}.cc-avatar{flex-shrink:0;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-size:16px;font-weight:900;color:#c6f18c;background:#27403c;border:1px solid #48664e}
+.cc-person-text{display:flex;flex-direction:column;gap:4px;flex:1;min-width:130px}.cc-person-text strong{font-size:14px;color:#eff8fc}.cc-person-text small{color:#899eac;font-size:11px}
+.cc-status{font-size:11px;border-radius:999px;padding:6px 10px;display:inline-block;background:#293b47;color:#c8dce8;border:1px solid #415a69}
+.cc-status.accepted{background:#233e34;color:#c4faaf;border-color:#44745b}.cc-status.pending{background:#423829;color:#f5dc97;border-color:#7e653d}.cc-status.revoked,.cc-status.declined{color:#f3b1b1;background:#443035;border-color:#78434f}
+.cc-link{padding:10px 0 20px;border-bottom:1px solid #30434e}.cc-link:last-child{border-bottom:none;padding-bottom:0}
+.cc-permissions{margin:12px 0;display:grid;gap:11px;border:1px solid #344d54;border-radius:12px;padding:14px;background:#172b32}
+.cc-permissions strong{display:flex;align-items:center;gap:9px;color:#c5efab;font-size:13px}
+.cc-permissions label,.cc-switch{display:flex;align-items:center;gap:11px;cursor:pointer;color:#dbe9ed;font-size:13px;line-height:1.5}
+.cc-permissions input[type=checkbox],.cc-switch input[type=checkbox]{width:19px;height:19px;min-width:19px;accent-color:#baf56a;cursor:pointer}
+.cc-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:13px}.cc-empty{background:#172a38;border-radius:12px;border:1px dashed #365264;color:#a1b9c9;padding:22px;text-align:center;font-size:13px;line-height:1.6}
+.cc-notice{display:flex;align-items:center;gap:10px;border:1px solid #4d7155;border-radius:11px;background:#1b3b2a;color:#d0f9cc;padding:13px;font-size:13px}.cc-notice.error{border-color:#80465b;background:#402d37;color:#ffd2d4}
+.cc-subsection{display:grid;gap:11px;margin-top:20px;background:#111b26;padding:16px;border:1px solid #304354;border-radius:12px}
+.cc-advice{display:grid;gap:7px;border-left:3px solid #baf56a;background:#1a2935;padding:13px 15px;border-radius:3px 10px 10px 3px}
+.cc-advice strong{font-size:14px;color:#edfaef}.cc-advice small{font-size:11px;color:#8aa5b8}.cc-advice p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:13px;margin:0;color:#d0dde5}
+.cc-history{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border-bottom:1px solid #344352;padding:9px 0;font-size:12px}.cc-history span:first-child{color:#94a9b5}.cc-history small{color:#bdf2aa}
+.cc-coach-shell{min-height:100vh;background:#0d1520;color:#e4edf1}.cc-coach-header{display:flex;align-items:center;justify-content:space-between;gap:15px;background:#13202c;border-bottom:1px solid #304354;padding:16px clamp(16px,5vw,75px)}
+.cc-coach-brand{display:flex;align-items:center;gap:11px}.cc-coach-brand strong{letter-spacing:1px;font-size:18px}.cc-coach-brand strong span{color:#baf56a}.cc-coach-brand small{color:#88a0ae;font-size:11px;margin-left:10px}.cc-logo{color:#baf56a}
+.cc-coach-actions{display:flex;align-items:center;gap:16px;color:#c8d5df;font-size:12px}.cc-coach-main{padding:35px clamp(15px,4vw,48px) 50px}
+.cc-switch>span{display:flex;align-items:center;gap:9px}.cc-athlete-select{display:flex;align-items:center;gap:15px;background:#172937;border:1px solid #304755;border-radius:13px;padding:14px;text-align:left;color:#e4edf1;cursor:pointer;width:100%}
+.cc-athlete-select:hover,.cc-athlete-select.selected{border-color:#baf56a;background:#213b3d}.cc-athlete-select>span:nth-child(2){display:grid;gap:5px;flex:1}.cc-athlete-select strong{font-size:14px}.cc-athlete-select small{font-size:11px;color:#9bb2bf}
+.cc-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.cc-stats div{background:#1b303a;border:1px solid #37505e;border-radius:12px;padding:17px;display:grid;gap:8px}.cc-stats span{color:#abc4cf;font-size:12px}.cc-stats strong{font-size:27px;color:#baf56a}
+.cc-record{padding:17px;background:#172936;border:1px solid #314858;border-radius:11px}.cc-record-title{display:flex;align-items:center;gap:9px;color:#b8f681;flex-wrap:wrap}.cc-record-title strong{color:#edf4fa;font-size:14px;flex:1}.cc-record-title span{font-size:11px;color:#90a8b5}
+.cc-record p{margin:9px 0 0;font-size:12px;line-height:1.55;color:#bbcdd9}.cc-record .cc-quote{border-left:2px solid #6f9c82;padding-left:9px;white-space:pre-wrap;overflow-wrap:anywhere}
+.cc-advice-form{display:grid;gap:15px}.cc-advice-form label{display:grid;gap:9px;color:#c8d9e3;font-size:12px}.cc-advice-form .cc-btn{justify-self:start}
+.cc-account .security-panel{border:0;background:#142431;margin:0;padding:0}
+@media(max-width:720px){.cc-panel{padding:16px}.cc-heading-icon{display:none}.cc-search{flex-wrap:wrap}.cc-search .cc-btn{flex:1}.cc-person{gap:9px}.cc-stats{grid-template-columns:1fr 1fr}.cc-coach-actions span{display:none}.cc-coach-brand small{display:none}.mobile-nav{grid-template-columns:repeat(6,1fr)}.mobile-nav small{font-size:7px}}

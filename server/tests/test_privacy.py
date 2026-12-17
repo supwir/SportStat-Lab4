@@ -11,7 +11,7 @@ def register_body(**updates):
     data={'email':f'privacy-{uuid4().hex}@example.com', 'password':'Password123!',
           'full_name':'Тестовый Пользователь', 'role':'athlete',
           'personal_data_consent':True,'health_data_consent':False,
-          'consent_version':'2026-12-17.2'}
+          'consent_version':'2026-12-17.3'}
     data.update(updates)
     return data
 
